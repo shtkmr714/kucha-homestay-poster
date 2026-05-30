@@ -1,0 +1,47 @@
+name: Weekly Instagram Post Generator
+
+on:
+  schedule:
+    # 毎週月曜 JST 9:00 (= UTC 0:00)
+    - cron: '0 0 * * 1'
+  workflow_dispatch:   # 手動実行も可能
+
+jobs:
+  generate-posts:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      # ── Step 1: Google レビューを取得して review_input.json に追記 ──
+      - name: Fetch Google reviews
+        env:
+          GOOGLE_PLACES_API_KEY: ${{ secrets.GOOGLE_PLACES_API_KEY }}
+          GOOGLE_PLACE_ID: ${{ secrets.GOOGLE_PLACE_ID }}
+        run: python review_collector.py
+
+      # ── Step 2: 未使用レビューから投稿文を生成して Sheets に書き込み ──
+      - name: Generate Instagram posts
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          GOOGLE_SERVICE_ACCOUNT_JSON: ${{ secrets.GOOGLE_SERVICE_ACCOUNT_JSON }}
+          GOOGLE_SPREADSHEET_ID: ${{ secrets.GOOGLE_SPREADSHEET_ID }}
+        run: python post_generator.py
+
+      # ── Step 3: review_input.json（used フラグ更新）をコミット ──
+      - name: Commit updated review_input.json
+        run: |
+          git config user.name  "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add review_input.json
+          git diff --staged --quiet || git commit -m "chore: update review_input.json [skip ci]"
+          git push
